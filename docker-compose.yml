@@ -1,0 +1,49 @@
+services:
+  chain-a:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    command: npx hardhat node --port 8545 --hostname 0.0.0.0
+    ports:
+      - "8545:8545"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8545"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  chain-b:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    command: npx hardhat node --port 9545 --hostname 0.0.0.0
+    ports:
+      - "9545:9545"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9545"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  relayer:
+    build: ./relayer
+    restart: on-failure # Restarts if RPC connection drops
+    environment:
+      - CHAIN_A_RPC_URL=http://chain-a:8545
+      - CHAIN_B_RPC_URL=http://chain-b:9545
+      - PRIVATE_KEY=${PRIVATE_KEY}
+      - BRIDGE_LOCK_ADDR=${BRIDGE_LOCK_ADDR}
+      - BRIDGE_MINT_ADDR=${BRIDGE_MINT_ADDR}
+      - GOV_VOTING_ADDR=${GOV_VOTING_ADDR}
+      - GOV_EMERGENCY_ADDR=${GOV_EMERGENCY_ADDR}
+      - DB_PATH=/usr/src/app/data/processed_txs.json
+    volumes:
+      # Mount artifacts so relayer can read ABIs without rebuild
+      - ./artifacts:/usr/src/app/artifacts
+      # Mount data folder for state persistence
+      - ./relayer/data:/usr/src/app/data
+    depends_on:
+      chain-a:
+        condition: service_healthy
+      chain-b:
+        condition: service_healthy
